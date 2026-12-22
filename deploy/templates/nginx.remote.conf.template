@@ -1,13 +1,32 @@
+# Docker's embedded DNS. Upstreams below use 'resolve' so nginx follows a
+# container's new IP after it is recreated, instead of caching the IP it saw at
+# startup (which caused 502s until nginx was restarted). Requires nginx >= 1.27.3.
+resolver 127.0.0.11 valid=10s ipv6=off;
+resolver_timeout 5s;
+
 __DOGRAH_UPSTREAM_BLOCK__
 
 # WhatsApp adapter — single instance, no load balancing needed.
 upstream whatsapp_adapter {
-    server whatsapp-adapter:8080;
+    zone whatsapp_adapter 64k;
+    server whatsapp-adapter:8080 resolve;
 }
 
 # WhatsApp dashboard — Next.js app on port 3001.
 upstream whatsapp_dashboard {
-    server whatsapp-dashboard:3001;
+    zone whatsapp_dashboard 64k;
+    server whatsapp-dashboard:3001 resolve;
+}
+
+# UI and MinIO are proxied by name too, so give them resolving upstreams.
+upstream dograh_ui {
+    zone dograh_ui 64k;
+    server ui:3010 resolve;
+}
+
+upstream dograh_minio {
+    zone dograh_minio 64k;
+    server minio:9000 resolve;
 }
 
 server {
@@ -166,7 +185,7 @@ server {
     }
 
     location / {
-        proxy_pass         http://ui:3010;
+        proxy_pass         http://dograh_ui;
         proxy_http_version 1.1;
 
         # Important for WebSockets / hot reload etc.
@@ -185,7 +204,7 @@ server {
     }
 
     location /voice-audio/ {
-        proxy_pass http://minio:9000/voice-audio/;
+        proxy_pass http://dograh_minio/voice-audio/;
 
         proxy_http_version 1.1;
 
